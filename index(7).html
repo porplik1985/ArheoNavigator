@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#183b2b">
+<title>АрхеоНавігатор</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--green:#183b2b;--green2:#2d6547;--paper:#f4f2e9;--ink:#17251d;--line:#d7d8cc}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--green);color:white;padding:13px 15px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+header h1{font-size:19px;margin:0}header small{opacity:.8;display:block;font-size:11px;margin-top:2px}
+main{max-width:1100px;margin:auto;padding:12px}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:12px;margin-bottom:11px;box-shadow:0 2px 7px #18251a0a}
+.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+button,select,input,textarea{font:inherit;border:1px solid #c8cdbf;border-radius:9px;padding:10px;background:white;color:var(--ink);min-width:0}
+button{background:var(--green2);color:white;border:0;font-weight:650;cursor:pointer}
+button.secondary{background:#e8eee8;color:var(--green)}button.warn{background:#8c5730}
+button:disabled{opacity:.55}
+#map{height:53vh;min-height:330px;border-radius:12px;border:1px solid var(--line);z-index:1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+h2{font-size:16px;margin:0 0 9px}.muted{color:#687267;font-size:12px;line-height:1.45}
+.status{padding:9px;background:#edf3ed;border-radius:9px;font-size:13px;margin-top:8px;white-space:pre-wrap}
+.results{display:grid;gap:8px}.result{border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px}
+.result strong{display:block;margin-bottom:3px}.pill{font-size:11px;background:#e8eee8;padding:3px 7px;border-radius:20px}
+input[type=number]{width:100%}label{font-size:12px;color:#526052;display:block;margin-bottom:4px}
+#items{display:grid;gap:7px}.item{padding:9px;border:1px solid var(--line);border-radius:9px;font-size:13px}
+.item button{padding:5px 8px;font-size:12px;margin-left:5px}
+footer{text-align:center;padding:10px;color:#6b756b;font-size:11px}
+@media(min-width:750px){.layout{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start}.controls{grid-template-columns:repeat(2,minmax(0,1fr))}#map{height:70vh}}
+</style>
+</head>
+<body>
+<header><div><h1>🧭 АрхеоНавігатор</h1><small>Пошук перспективних ділянок · карта · знахідки</small></div><span class="pill">Версія 1.0</span></header>
+<main>
+ <section class="panel">
+  <h2>1. Карта місцевості</h2>
+  <div id="map"></div>
+  <p class="muted">Натисни на карту, щоб вибрати центр аналізу. Можна також визначити своє місце розташування.</p>
+  <div class="controls">
+   <button id="locate">◎ Моє місце</button>
+   <button class="secondary" id="clearScan">Очистити аналіз</button>
+  </div>
+ </section>
+ <div class="layout">
+  <div>
+   <section class="panel">
+    <h2>2. Аналіз ділянки</h2>
+    <div class="controls">
+     <div><label for="radius">Радіус аналізу</label><select id="radius"><option value="500">500 метрів</option><option value="1000" selected>1000 метрів</option></select></div>
+     <div><label for="grid">Щільність точок</label><select id="grid"><option value="5">25 точок · швидше</option><option value="7" selected>49 точок · детальніше</option></select></div>
+    </div>
+    <div class="row" style="margin-top:9px"><button id="scan">⌕ Сканувати місцевість</button></div>
+    <div id="status" class="status">Вибери точку на карті або натисни «Моє місце», потім запусти аналіз.</div>
+    <p class="muted">Аналіз використовує висоти рельєфу та відкриті дані про водотоки. Це попередня оцінка, а не археологічне підтвердження. Дані про чорноземи автоматично не визначаються.</p>
+   </section>
+   <section class="panel">
+    <h2>3. Результати аналізу</h2>
+    <div id="results" class="results"><div class="muted">Після сканування тут з'являться перспективні точки.</div></div>
+   </section>
+  </div>
+  <div>
+   <section class="panel">
+    <h2>4. Мої знахідки та точки</h2>
+    <label for="kind">Тип позначки</label>
+    <select id="kind"><option>Моя знахідка</option><option>Історична точка з джерела</option><option>Перспективне місце</option><option>Інше спостереження</option></select>
+    <label for="note" style="margin-top:8px">Опис</label>
+    <textarea id="note" rows="2" placeholder="Наприклад: фрагмент кераміки, поверхня поля..."></textarea>
+    <button id="addPoint" style="width:100%;margin-top:8px">＋ Додати точку на вибраному місці</button>
+    <div class="row" style="margin-top:9px">
+     <button class="secondary" id="export">Експорт даних</button>
+     <button class="secondary" id="importBtn">Імпорт GeoJSON</button>
+     <input id="importFile" type="file" accept=".json,.geojson,application/geo+json,application/json" hidden>
+    </div>
+    <p class="muted">Позначки зберігаються в пам'яті браузера на цьому телефоні. Експортуй резервну копію, щоб не втратити дані.</p>
+   </section>
+   <section class="panel"><h2>Збережені позначки</h2><div id="items"><div class="muted">Поки що немає позначок.</div></div></section>
+  </div>
+ </div>
+ <section class="panel">
+  <h2>Важливо про точність</h2>
+  <p class="muted">Програма шукає поєднання відносно рівного рельєфу та близькості до води. Такі умови могли бути зручними для давнього проживання, але трапляються і в місцях без поселень. Відкриті цифрові моделі рельєфу мають обмежену роздільність. Карта не замінює польового обстеження, археологічної експертизи та дозволів. Не проводь розкопок і не вилучай предмети з пам'яток; координати відомих пам'яток варто поширювати обережно.</p>
+ </section>
+</main>
+<footer>АрхеоНавігатор · Дані зберігаються локально у браузері</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const map = L.map('map').setView([49.45,26.98],11);
+const streets=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'});
+const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap'});
+satellite.addTo(map);
+L.control.layers({'Супутник':satellite,'Вулиці':streets,'Рельєф':topo}).addTo(map);
+L.control.scale({metric:true,imperial:false}).addTo(map);
+let selected=[49.45,26.98], selectedMarker=null, scanLayer=L.layerGroup().addTo(map), savedLayer=L.layerGroup().addTo(map);
+let records=loadRecords(), scanCircle=null;
+function loadRecords(){try{return JSON.parse(localStorage.getItem('archaeonav_records')||'[]')}catch(e){return []}}
+function saveRecords(){localStorage.setItem('archaeonav_records',JSON.stringify(records));renderRecords()}
+function selectPoint(latlng){
+ selected=[latlng.lat,latlng.lng];
+ if(selectedMarker)map.removeLayer(selectedMarker);
+ selectedMarker=L.marker(selected).addTo(map).bindPopup('Вибрана точка').openPopup();
+}
+map.on('click',e=>selectPoint(e.latlng));
+function setStatus(s){$('status').textContent=s}
+$('locate').onclick=()=>{
+ if(!navigator.geolocation){setStatus('Браузер не підтримує геолокацію.');return}
+ setStatus('Визначаємо місце…');
+ navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];map.setView(ll,15);selectPoint(L.latLng(ll));setStatus('Місце визначено. Можна запускати сканування.');},e=>setStatus('Не вдалося визначити місце: '+e.message),{enableHighAccuracy:true,timeout:15000});
+};
+const rad=(d)=>d*Math.PI/180, deg=(r)=>r*180/Math.PI;
+function offset(lat,lon,north,east){const dLat=north/111320,dLon=east/(111320*Math.cos(rad(lat)));return [lat+dLat,lon+dLon]}
+function hav(a,b){const R=6371000,d1=rad(b[0]-a[0]),d2=rad(b[1]-a[1]),x=Math.sin(d1/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(d2/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+async function scan(){
+ $('scan').disabled=true;$('results').innerHTML='';scanLayer.clearLayers();if(scanCircle)map.removeLayer(scanCircle);
+ const radius=Number($('radius').value),n=Number($('grid').value);
+ scanCircle=L.circle(selected,{radius,color:'#2d6547',weight:2,fillOpacity:.04}).addTo(map);
+ map.fitBounds(scanCircle.getBounds());
+ setStatus('Крок 1/2: отримуємо висоти рельєфу…');
+ const pts=[];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const north=((y/(n-1))*2-1)*radius*.85,east=((x/(n-1))*2-1)*radius*.85;
+  pts.push(offset(selected[0],selected[1],north,east));
+ }
+ try{
+  const coords=pts.map(p=>`${p[0].toFixed(5)},${p[1].toFixed(5)}`).join('|');
+  const elevUrl='https://api.open-meteo.com/v1/elevation?latitude='+encodeURIComponent(pts.map(p=>p[0].toFixed(5)).join(','))+'&longitude='+encodeURIComponent(pts.map(p=>p[1].toFixed(5)).join(','));
+  const er=await fetch(elevUrl);if(!er.ok)throw new Error('Сервіс висот недоступний');const ed=await er.json();
+  const elevations=ed.elevation;
+  if(!Array.isArray(elevations)||elevations.length!==pts.length)throw new Error('Не отримано повні дані висот');
+  setStatus('Крок 2/2: шукаємо водотоки та оцінюємо ділянки…');
+  let water=[];
+  const query=`[out:json][timeout:25];(way(around:${radius},${selected[0]},${selected[1]})[waterway];way(around:${radius},${selected[0]},${selected[1]}][natural=water];relation(around:${radius},${selected[0]},${selected[1]})[waterway];);out center;`;
+  try{
+   const wr=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(query)});
+   if(wr.ok){const wd=await wr.json();water=(wd.elements||[]).map(el=>{const c=el.center||el;return [c.lat,c.lon]}).filter(p=>Number.isFinite(p[0])&&Number.isFinite(p[1]));}
+  }catch(e){console.warn('Water data unavailable',e)}
+  const ranked=pts.map((p,i)=>{
+   const ix=i%n,iy=Math.floor(i/n),neighbors=[];
+   [[ix-1,iy],[ix+1,iy],[ix,iy-1],[ix,iy+1]].forEach(([x,y])=>{if(x>=0&&x<n&&y>=0&&y<n)neighbors.push(elevations[y*n+x])});
+   const slope=neighbors.length?neighbors.reduce((s,v)=>s+Math.abs(v-elevations[i]),0)/neighbors.length:99;
+   const waterDist=water.length?Math.min(...water.map(w=>hav(p,w))):null;
+   const slopeScore=Math.max(0,100-slope*18);
+   const waterScore=waterDist===null?35:Math.max(0,100-Math.abs(waterDist-180)/8);
+   const score=Math.round(slopeScore*.55+waterScore*.45);
+   return {p,score,slope:slope.toFixed(1),elev:elevations[i],waterDist};
+  }).sort((a,b)=>b.score-a.score);
+  const top=ranked.filter(r=>r.score>=55).slice(0,8);
+  top.forEach((r,i)=>{
+   L.circleMarker(r.p,{radius:8,color:r.score>=75?'#16734a':'#b27a20',fillColor:r.score>=75?'#3ab879':'#e4b34d',fillOpacity:.85,weight:2}).addTo(scanLayer).bindPopup(`<b>Перспективність: ${r.score}/100</b><br>Висота: ${r.elev} м<br>Оцінка локального перепаду: ${r.slope} м<br>${r.waterDist===null?'Відкриті водотоки не знайдено':'До водотоку: '+Math.round(r.waterDist)+' м'}<br><small>Попередня модель, не доказ поселення.</small>`);
+  });
+  $('results').innerHTML=top.length?top.map((r,i)=>`<div class="result"><strong>Точка ${i+1} · ${r.score}/100</strong>Координати: ${r.p[0].toFixed(5)}, ${r.p[1].toFixed(5)}<br>Висота: ${r.elev} м · Перепад поруч: ${r.slope} м<br>${r.waterDist===null?'Водотік не знайдено':`Відстань до водотоку: ${Math.round(r.waterDist)} м`}<br><button class="secondary" data-lat="${r.p[0]}" data-lon="${r.p[1]}" style="margin-top:6px">Перейти до точки</button> <button data-save="${i}" style="margin-top:6px">Зберегти</button></div>`).join(''):'<div class="muted">За цією спрощеною моделлю виразних перспективних точок не знайдено. Це не означає, що поселень тут не було.</div>';
+  $('results').querySelectorAll('[data-lat]').forEach(b=>b.onclick=()=>{const ll=[+b.dataset.lat,+b.dataset.lon];map.setView(ll,17);selectPoint(L.latLng(ll))});
+  $('results').querySelectorAll('[data-save]').forEach(b=>b.onclick=()=>{const r=top[+b.dataset.save];records.push({id:Date.now()+Math.random(),lat:r.p[0],lon:r.p[1],kind:'Перспективне місце',note:`Оцінка ${r.score}/100; висота ${r.elev} м`,date:new Date().toISOString()});saveRecords()});
+  setStatus(`Аналіз завершено. Перевірено ${pts.length} точок у радіусі ${radius} м. Водотоків у даних: ${water.length}. Перспективних точок: ${top.length}.`);
+ }catch(e){setStatus('Помилка аналізу: '+e.message+'. Перевір інтернет і спробуй ще раз.');$('results').innerHTML='<div class="muted">Не вдалося завершити аналіз.</div>'}
+ finally{$('scan').disabled=false}
+}
+$('scan').onclick=scan;
+$('clearScan').onclick=()=>{scanLayer.clearLayers();if(scanCircle)map.removeLayer(scanCircle);$('results').innerHTML='<div class="muted">Аналіз очищено.</div>';setStatus('Вибери точку на карті та запусти новий аналіз.')};
+$('addPoint').onclick=()=>{
+ const note=$('note').value.trim();records.push({id:Date.now()+Math.random(),lat:selected[0],lon:selected[1],kind:$('kind').value,note,date:new Date().toISOString()});saveRecords();$('note').value='';
+};
+function renderRecords(){
+ savedLayer.clearLayers();
+ $('items').innerHTML=records.length?records.slice().reverse().map(r=>`<div class="item"><b>${esc(r.kind)}</b><br>${esc(r.note||'Без опису')}<br><span class="muted">${Number(r.lat).toFixed(5)}, ${Number(r.lon).toFixed(5)} · ${new Date(r.date).toLocaleDateString('uk-UA')}</span><br><button class="secondary" data-go="${r.id}">На карті</button><button class="warn" data-del="${r.id}">Видалити</button></div>`).join(''):'<div class="muted">Поки що немає позначок.</div>';
+ records.forEach(r=>L.marker([r.lat,r.lon]).addTo(savedLayer).bindPopup(`<b>${esc(r.kind)}</b><br>${esc(r.note||'')}`));
+ $('items').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const r=records.find(x=>String(x.id)===b.dataset.go);if(r){map.setView([r.lat,r.lon],17);selectPoint(L.latLng(r.lat,r.lon))}});
+ $('items').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{records=records.filter(x=>String(x.id)!==b.dataset.del);saveRecords()});
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('export').onclick=()=>{
+ const blob=new Blob([JSON.stringify({type:'FeatureCollection',features:records.map(r=>({type:'Feature',geometry:{type:'Point',coordinates:[r.lon,r.lat]},properties:{kind:r.kind,note:r.note,date:r.date}}))},null,2)],{type:'application/geo+json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='arheonavihator-dani.geojson';a.click();URL.revokeObjectURL(a.href);
+};
+$('importBtn').onclick=()=>$('importFile').click();
+$('importFile').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{const data=JSON.parse(await f.text());const features=data.type==='FeatureCollection'?data.features:[];let added=0;
+  features.forEach(feat=>{if(feat.geometry?.type==='Point'&&Array.isArray(feat.geometry.coordinates)){const [lon,lat]=feat.geometry.coordinates;if(Number.isFinite(lat)&&Number.isFinite(lon)){records.push({id:Date.now()+Math.random(),lat,lon,kind:feat.properties?.kind||'Імпортована точка',note:feat.properties?.note||'',date:feat.properties?.date||new Date().toISOString()});added++}}});
+  saveRecords();setStatus(`Імпортовано точок: ${added}.`);
+ }catch(err){setStatus('Не вдалося прочитати GeoJSON-файл.')}
+ e.target.value='';
+};
+renderRecords();
+})();
+</script>
+</body>
+</html>
